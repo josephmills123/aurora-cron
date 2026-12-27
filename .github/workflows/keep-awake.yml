@@ -24,3 +24,4 @@ jobs:
         run: |
           curl -sS --max-time 150 -o /dev/null -w "engine HTTP %{http_code} in %{time_total}s\n" \
             "https://forex-multi-engine-api-zk3x.onrender.com/health" || true
+# schedule-registered
