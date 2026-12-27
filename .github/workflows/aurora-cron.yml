@@ -72,17 +72,3 @@ jobs:
             -A "AuroraTrade-Queue/1.0" \
             -H "X-API-Key: ${API_KEY}" \
             "${{ steps.cfg.outputs.base }}/api/cron/process-queue" || true
-
-  keep-awake:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Wake Telegram bot service
-        run: |
-          curl -sS --max-time 90 --retry 2 --retry-delay 10 \
-            "https://aurora-trade-telegram-bot.onrender.com/health" || true
-
-      - name: Wake multi-engine scan API
-        run: |
-          curl -sS --max-time 90 --retry 2 --retry-delay 10 \
-            "https://forex-multi-engine-api-zk3x.onrender.com/health" || true
