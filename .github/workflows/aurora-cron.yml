@@ -72,3 +72,4 @@ jobs:
             -A "AuroraTrade-Queue/1.0" \
             -H "X-API-Key: ${API_KEY}" \
             "${{ steps.cfg.outputs.base }}/api/cron/process-queue" || true
+# schedule-registered
