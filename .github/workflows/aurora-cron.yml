@@ -3,11 +3,11 @@ name: Aurora Trade - Auto Scan, Auto Trade & Keep Awake
 on:
   schedule:
     # Peak London & NY killzone: scan every 15 min, Mon-Fri 07:00-15:45 UTC
-    - cron: '*/15 7-15 * * 1-5'
+    - cron: '3,18,33,48 7-15 * * 1-5'
     # 24/7 every 2 hours: crypto scan + trade monitor + queue drain
-    - cron: '0 */2 * * *'
+    - cron: '11 */2 * * *'
     # Daily pre-London self-upgrade audit, 06:00 UTC Mon-Fri
-    - cron: '0 6 * * 1-5'
+    - cron: '23 6 * * 1-5'
   workflow_dispatch:
     inputs:
       mode:
@@ -30,7 +30,7 @@ jobs:
           echo "base=https://aurora-trade-new.vercel.app" >> "$GITHUB_OUTPUT"
 
       - name: Self-upgrade audit (06:00 UTC only)
-        if: github.event.schedule == '0 6 * * 1-5' || github.event.inputs.mode == 'self-upgrade'
+        if: github.event.schedule == '23 6 * * 1-5' || github.event.inputs.mode == 'self-upgrade'
         env:
           API_KEY: ${{ secrets.SCANNER_API_KEY }}
         run: |
@@ -42,7 +42,7 @@ jobs:
             "${{ steps.cfg.outputs.base }}/api/cron/self-upgrade" || true
 
       - name: Auto-scan + auto-trade cycle
-        if: github.event.schedule != '0 6 * * 1-5' && github.event.inputs.mode != 'self-upgrade'
+        if: github.event.schedule != '23 6 * * 1-5' && github.event.inputs.mode != 'self-upgrade'
         env:
           API_KEY: ${{ secrets.SCANNER_API_KEY }}
         run: |
@@ -54,7 +54,7 @@ jobs:
             "${{ steps.cfg.outputs.base }}/api/automation/cycle" || true
 
       - name: Trade monitor
-        if: always() && github.event.schedule != '0 6 * * 1-5'
+        if: always() && github.event.schedule != '23 6 * * 1-5'
         env:
           API_KEY: ${{ secrets.SCANNER_API_KEY }}
         run: |
@@ -64,7 +64,7 @@ jobs:
             "${{ steps.cfg.outputs.base }}/api/cron/trade-monitor" || true
 
       - name: Drain background queue
-        if: always() && github.event.schedule != '0 6 * * 1-5'
+        if: always() && github.event.schedule != '23 6 * * 1-5'
         env:
           API_KEY: ${{ secrets.SCANNER_API_KEY }}
         run: |
