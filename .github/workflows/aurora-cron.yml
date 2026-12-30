@@ -46,7 +46,7 @@ jobs:
             "${{ steps.cfg.outputs.base }}/api/cron/self-upgrade" || true
 
       - name: Auto-scan + auto-trade cycle
-        if: github.event.schedule != '23 6 * * 1-5' && github.event.schedule != '2,7,12,17,22,27,32,37,42,47,52,57 * * * *' && github.event.inputs.mode != 'self-upgrade'
+        if: github.event.schedule != '23 6 * * 1-5' && github.event.schedule != '2,7,12,17,22,27,32,37,42,47,52,57 * * * *' && github.event.inputs.mode != 'self-upgrade' && github.event.inputs.mode != 'trade-monitor'
         env:
           API_KEY: ${{ secrets.SCANNER_API_KEY }}
         run: |
