@@ -1,0 +1,89 @@
+name: Aurora Trade - Session Loop (scan + monitor)
+
+# GitHub's own `schedule` trigger is throttled hard on public repos: the cron
+# workflow below fired ~10 times a day instead of ~50, so most 15-minute scan
+# slots and almost every 5-minute monitor tick never happened (2026-12-31: 3
+# scans all day). workflow_dispatch is not throttled, but something has to ask.
+#
+# This job does: it starts on a low-frequency cron (4x a day) and then keeps
+# calling the API itself every 5 minutes for ~5.8 hours, so a single scheduled
+# start covers a whole shift even if GitHub delays it. Four shifts = 24/7.
+on:
+  schedule:
+    - cron: '5 0,6,12,18 * * *'
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: 'Hours to loop (default 5.8, max 5.8)'
+        required: false
+        default: '5.8'
+
+concurrency:
+  group: aurora-loop
+  cancel-in-progress: false
+
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Loop scan + monitor
+        env:
+          API_KEY: ${{ secrets.SCANNER_API_KEY }}
+          BASE: https://aurora-trade-new.vercel.app
+          HOURS: ${{ github.event.inputs.hours || '5.8' }}
+        run: |
+          set -u
+          END=$(( $(date +%s) + $(python3 -c "print(int(float('${HOURS}')*3600))") ))
+          LAST_SCAN_SLOT=""
+          LAST_OFF_SLOT=""
+          echo "loop start $(date -u +%FT%TZ) -> ends $(date -u -d @${END} +%FT%TZ)"
+          while [ "$(date +%s)" -lt "$END" ]; do
+            NOW=$(date +%s)
+            H=$(date -u +%-H)
+            DOW=$(date -u +%u)          # 1..7, Mon..Sun
+            SCAN_SLOT=$(( NOW / 900 ))  # 15-minute bucket
+            OFF_SLOT=$(( NOW / 7200 ))  # 2-hour bucket
+            IN_SESSION=0
+            if [ "$DOW" -le 5 ] && [ "$H" -ge 7 ] && [ "$H" -le 15 ]; then IN_SESSION=1; fi
+
+            # --- trade monitor: every tick (5 min) ---
+            CODE=$(curl -sS --max-time 55 -o /tmp/mon.json -w "%{http_code}" -X POST \
+              -A "AuroraTrade-Monitor/1.0" -H "X-API-Key: ${API_KEY}" \
+              "${BASE}/api/cron/trade-monitor" || echo 000)
+            echo "$(date -u +%FT%TZ) monitor http=${CODE}"
+
+            # --- scan: every 15-min slot in the London/NY session ---
+            if [ "$IN_SESSION" = "1" ] && [ "$SCAN_SLOT" != "$LAST_SCAN_SLOT" ]; then
+              CODE=$(curl -sS --max-time 55 -o /tmp/scan.json -w "%{http_code}" -X POST \
+                -A "AuroraTrade-AutoScanner/1.0" -H "Content-Type: application/json" \
+                -H "X-API-Key: ${API_KEY}" \
+                -d '{"style":"DAY_TRADING","useGeminiGate":false,"dispatchToGitHub":true}' \
+                "${BASE}/api/automation/cycle" || echo 000)
+              echo "$(date -u +%FT%TZ) scan http=${CODE} $(head -c 200 /tmp/scan.json 2>/dev/null)"
+              LAST_SCAN_SLOT="$SCAN_SLOT"
+            fi
+
+            # --- off-session crypto scan: every 2 hours ---
+            if [ "$IN_SESSION" = "0" ] && [ "$OFF_SLOT" != "$LAST_OFF_SLOT" ]; then
+              CODE=$(curl -sS --max-time 55 -o /tmp/scan2.json -w "%{http_code}" -X POST \
+                -A "AuroraTrade-AutoScanner/1.0" -H "Content-Type: application/json" \
+                -H "X-API-Key: ${API_KEY}" \
+                -d '{"style":"DAY_TRADING","useGeminiGate":false,"dispatchToGitHub":true}' \
+                "${BASE}/api/automation/cycle" || echo 000)
+              echo "$(date -u +%FT%TZ) off-session scan http=${CODE} $(head -c 200 /tmp/scan2.json 2>/dev/null)"
+              LAST_OFF_SLOT="$OFF_SLOT"
+            fi
+
+            # --- drain background queue ---
+            curl -sS --max-time 55 -o /dev/null -X POST \
+              -A "AuroraTrade-Queue/1.0" -H "X-API-Key: ${API_KEY}" \
+              "${BASE}/api/cron/process-queue" || true
+
+            slept=0
+            while [ "$slept" -lt 300 ]; do
+              sleep 10; slept=$(( slept + 10 ))
+              [ "$(date +%s)" -ge "$END" ] && break 2
+            done
+          done
+          echo "loop end $(date -u +%FT%TZ)"
