@@ -1,0 +1,46 @@
+name: Aurora Trade - Scan Diagnostics
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'auto-scan | trade-monitor'
+        required: false
+        default: 'auto-scan'
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Run scan and summarize per-symbol outcome
+        env:
+          API_KEY: ${{ secrets.SCANNER_API_KEY }}
+          BASE: https://aurora-trade-new.vercel.app
+          MODE: ${{ github.event.inputs.mode || 'auto-scan' }}
+        run: |
+          set -u
+          if [ "$MODE" = "trade-monitor" ]; then
+            curl -sS --max-time 55 -X POST -A "AuroraTrade-Monitor/1.0" -H "X-API-Key: ${API_KEY}" \
+              "${BASE}/api/cron/trade-monitor" -o /tmp/out.json
+          else
+            curl -sS --max-time 55 -X POST -A "AuroraTrade-AutoScanner/1.0" -H "Content-Type: application/json" \
+              -H "X-API-Key: ${API_KEY}" \
+              -d '{"style":"DAY_TRADING","useGeminiGate":false,"dispatchToGitHub":true}' \
+              "${BASE}/api/automation/cycle" -o /tmp/out.json
+          fi
+          wc -c /tmp/out.json
+          python3 - <<'PY'
+import json
+d = json.load(open('/tmp/out.json'))
+print('TOP KEYS:', list(d.keys()))
+for k in ('success','ranAt','source','style','engineMode','dispatchedTrades','dispatched','blocked','reason','error','message'):
+    if k in d:
+        print(k, '=', json.dumps(d[k])[:400])
+cp = d.get('checkedPairs') or d.get('pairs') or []
+print('checkedPairs:', len(cp) if isinstance(cp, list) else type(cp))
+if isinstance(cp, list):
+    for p in cp:
+        if isinstance(p, dict):
+            print(' -', {k: p.get(k) for k in ('symbol','status','outcome','reason','error','strategy','engine','strategyId','blockedBy','setup','confidence','rr','riskReward','note','detail') if p.get(k) is not None})
+PY
