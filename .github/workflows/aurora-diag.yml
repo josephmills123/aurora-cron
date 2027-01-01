@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
       - name: Run scan and summarize per-symbol outcome
         env:
           API_KEY: ${{ secrets.SCANNER_API_KEY }}
@@ -30,17 +31,4 @@ jobs:
               "${BASE}/api/automation/cycle" -o /tmp/out.json
           fi
           wc -c /tmp/out.json
-          python3 - <<'PY'
-import json
-d = json.load(open('/tmp/out.json'))
-print('TOP KEYS:', list(d.keys()))
-for k in ('success','ranAt','source','style','engineMode','dispatchedTrades','dispatched','blocked','reason','error','message'):
-    if k in d:
-        print(k, '=', json.dumps(d[k])[:400])
-cp = d.get('checkedPairs') or d.get('pairs') or []
-print('checkedPairs:', len(cp) if isinstance(cp, list) else type(cp))
-if isinstance(cp, list):
-    for p in cp:
-        if isinstance(p, dict):
-            print(' -', {k: p.get(k) for k in ('symbol','status','outcome','reason','error','strategy','engine','strategyId','blockedBy','setup','confidence','rr','riskReward','note','detail') if p.get(k) is not None})
-PY
+          python3 .github/scripts/diag_summary.py /tmp/out.json
